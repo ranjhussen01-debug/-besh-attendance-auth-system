@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ckb">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>تۆماری ئامادەبوون</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@18.3.1",
+    "react-dom/client": "https://esm.sh/react-dom@18.3.1/client",
+    "lucide-react": "https://esm.sh/lucide-react@0.383.0?external=react"
+  }
+}
+</script>
+<script>
+  // Shim for Claude's artifact-only window.storage API, backed by localStorage
+  // so this app works as a plain static site (e.g. on GitHub Pages).
+  window.storage = {
+    async get(key, shared) {
+      const raw = localStorage.getItem(key);
+      if (raw === null) throw new Error("key not found: " + key);
+      return { key, value: raw, shared: !!shared };
+    },
+    async set(key, value, shared) {
+      localStorage.setItem(key, value);
+      return { key, value, shared: !!shared };
+    },
+    async delete(key, shared) {
+      const existed = localStorage.getItem(key) !== null;
+      localStorage.removeItem(key);
+      return { key, deleted: existed, shared: !!shared };
+    },
+    async list(prefix, shared) {
+      const keys = Object.keys(localStorage).filter((k) => !prefix || k.startsWith(prefix));
+      return { keys, prefix, shared: !!shared };
+    },
+  };
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script type="text/babel" data-type="module" data-presets="react">
+import React, { useState, useEffect, useCallback } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Shield, UserCog, Layers, Users, BarChart2, Plus, Trash2, Check, X,
+  ArrowRight, LogOut, Loader2, ChevronRight, ClipboardList, Lock, User, Sun, Snowflake, Send,
+} from "lucide-react";
+
+const FONT_IMPORT = `@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');`;
+const STORAGE_KEY = "besh-attendance-runtime-v1";
+
+const C = {
+  bg: "#EFEDE6",
+  ink: "#14213D",
+  inkHover: "#1C2E54",
+  gold: "#B8862E",
+  teal: "#1F6F6B",
+  red: "#B24444",
+  card: "#FFFFFF",
+  border: "#DAD5C4",
+  borderLight: "#EEEAE0",
+  panel: "#F7F5EF",
+  tabBg: "#E5E1D2",
+  muted: "#6B6553",
+  mutedLight: "#8A8370",
+  headerSub: "#C9C4B4",
+};
+
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const todayISO = () => new Date().toISOString().slice(0, 10);
+const nowLabel = () =>
+  new Date().toLocaleString("ckb-IQ", { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+const SEED = {
+  admin: { username: "admin", password: "ahChmWTPGs" },
+  semesters: {
+    fall: {
+      label: "سمستەری پایزە",
+      stages: [
+        { name: "قۆناغی یەکەم", subjects: [
+          { name: "Mathematics (Differentiation)", password: "whERCEjw" },
+          { name: "Principle of Economic", password: "kLzPjchF" },
+          { name: "English Language", password: "rshNLnbu" },
+          { name: "Principle of Statistics", password: "baZJMLPP" },
+          { name: "Kurdology", password: "93XwAF3u" },
+          { name: "ICT", password: "g6PAVK8e" },
+          { name: "University Work Environment", password: "JJMCLAHn" },
+        ]},
+        { name: "قۆناغی دووەم", subjects: [
+          { name: "Probability Theory", password: "TvuybHGd" },
+          { name: "Numerical Analysis", password: "NDzQmngN" },
+          { name: "Database", password: "JR8M4dK7" },
+          { name: "Sampling", password: "VfBtHMyb" },
+          { name: "Fundamental of Programming", password: "FXP6J6kS" },
+        ]},
+        { name: "قۆناغی سێیەم", subjects: [
+          { name: "Mathematical Statistics", password: "eGH9SAPt" },
+          { name: "Operation Research", password: "BZ99NwYc" },
+          { name: "Regression Analysis", password: "iaNCmB6t" },
+          { name: "Information Security", password: "d5v7WXU3" },
+          { name: "Reliability & Quality Control", password: "TaEiQrQS" },
+        ]},
+        { name: "قۆناغی چوارەم", subjects: [
+          { name: "Inference", password: "iDeW5mtX" },
+          { name: "Research Method", password: "uF7e9FNB" },
+          { name: "Forecasting", password: "LDiwBY5M" },
+          { name: "Econometrics", password: "gnUQTTyT" },
+          { name: "Stochastic Process", password: "r6iya6Tp" },
+        ]},
+      ],
+    },
+    spring: {
+      label: "سمستەری بەهارە",
+      stages: [
+        { name: "قۆناغی یەکەم", subjects: [
+          { name: "Mathematics", password: "U8WFjsyw" },
+          { name: "Computer Application", password: "DgAkWcv2" },
+          { name: "Principle of Statistics", password: "x86zWRFj" },
+          { name: "Arabic Language", password: "s5zidvpc" },
+          { name: "English Language", password: "4itXcs3E" },
+          { name: "Professional Skills", password: "v5auMKfj" },
+          { name: "Physical Educating", password: "wdSF3EwL" },
+        ]},
+        { name: "قۆناغی دووەم", subjects: [
+          { name: "Demographics", password: "EkrfdEkX" },
+          { name: "Bio-Statistics", password: "rtfQ32h9" },
+          { name: "Probability Theory", password: "tLqEk5hR" },
+          { name: "MIS", password: "nKtpUDTb" },
+          { name: "Linear Algebra", password: "tMA9HY7q" },
+        ]},
+        { name: "قۆناغی سێیەم", subjects: [
+          { name: "Data Processing", password: "2G2wL6tw" },
+          { name: "Mathematical Statistics", password: "P4eARRAs" },
+          { name: "Non-Parametric", password: "whJUCkGy" },
+          { name: "Time Series", password: "B7FvYxmR" },
+          { name: "Artificial Intelligence", password: "t5tZRB3c" },
+        ]},
+        { name: "قۆناغی چوارەم", subjects: [
+          { name: "Inference", password: "xrJUb9AT" },
+          { name: "Design and Analysis of Experiments", password: "R4aaEDXE" },
+          { name: "Data Mining", password: "3Ag58CzH" },
+          { name: "Multivariate Analysis", password: "JPPDAPHg" },
+        ]},
+      ],
+    },
+  },
+};
+
+const subjectKeyOf = (sem, stageIdx, subjName) => `${sem}__${stageIdx}__${subjName}`;
+
+function Card({ children, style, ...props }) {
+  return (
+    <div
+      className="rounded-xl"
+      style={{ background: C.card, border: `1px solid ${C.border}`, ...style }}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+}
+
+function OptionCard({ onClick, accent, icon: Icon, title, subtitle }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      className="p-5 text-right rounded-xl transition w-full"
+      style={{
+        background: C.card,
+        border: `1.5px solid ${hover ? accent : C.border}`,
+        boxShadow: hover ? "0 4px 14px rgba(20,33,61,0.10)" : "none",
+      }}
+    >
+      {Icon && <Icon size={24} style={{ color: accent, marginBottom: 10 }} />}
+      <div className="font-bold mb-1" style={{ color: C.ink }}>{title}</div>
+      {subtitle && <div className="text-xs" style={{ color: C.mutedLight }}>{subtitle}</div>}
+    </button>
+  );
+}
+
+function PrimaryButton({ children, onClick, disabled, style, full = true }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-md text-sm font-semibold transition ${full ? "w-full" : ""}`}
+      style={{ background: hover ? C.inkHover : C.ink, color: "#fff", opacity: disabled ? 0.6 : 1, ...style }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function IconRoundButton({ onClick, icon: Icon, label }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      className="shrink-0 flex items-center justify-center rounded-full transition"
+      style={{ width: 32, height: 32, background: hover ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.12)", color: "#fff" }}
+    >
+      <Icon size={16} />
+    </button>
+  );
+}
+
+function ToggleButton({ active, activeColor, onClick, icon: Icon, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium transition"
+      style={{
+        background: active ? activeColor : "transparent",
+        color: active ? "#fff" : C.muted,
+        border: `1px solid ${active ? activeColor : C.border}`,
+      }}
+    >
+      <Icon size={13} /> {children}
+    </button>
+  );
+}
+
+function TabButton({ active, onClick, icon: Icon, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition"
+      style={{
+        background: active ? "#fff" : "transparent",
+        color: active ? C.ink : C.muted,
+        boxShadow: active ? "0 1px 3px rgba(0,0,0,0.12)" : "none",
+      }}
+    >
+      <Icon size={14} /> {children}
+    </button>
+  );
+}
+
+function TextField({ icon: Icon, ...props }) {
+  return (
+    <div className="relative" dir="ltr">
+      {Icon && <Icon size={15} style={{ color: C.mutedLight, position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} />}
+      <input
+        dir="ltr"
+        lang="en"
+        autoCapitalize="none"
+        autoCorrect="off"
+        autoComplete="off"
+        spellCheck={false}
+        {...props}
+        className="w-full text-sm py-2.5 rounded-md focus:outline-none"
+        style={{
+          border: `1px solid ${C.border}`,
+          paddingLeft: Icon ? 36 : 12,
+          paddingRight: 12,
+          textAlign: "left",
+          background: "#fff",
+          color: C.ink,
+        }}
+      />
+    </div>
+  );
+}
+
+function ShellBase({ children, showBack, showLogout, onBack, onLogout, saving, subtitle }) {
+  return (
+    <div dir="rtl" style={{ fontFamily: "Vazirmatn, sans-serif", background: C.bg, minHeight: "100vh", color: C.ink }}>
+      <style>{`
+        ${FONT_IMPORT}
+        html, body { background: ${C.bg}; }
+        .num { font-family: 'Space Grotesk', sans-serif; }
+      `}</style>
+      <header className="sticky top-0 z-20" style={{ background: C.ink, color: "#fff", borderBottom: `4px solid ${C.gold}` }}>
+        <div className="flex items-center justify-between gap-2 flex-nowrap px-3 py-2.5 max-w-5xl mx-auto">
+          <div className="flex items-center gap-2 min-w-0">
+            {showBack && <IconRoundButton onClick={onBack} icon={ChevronRight} label="گەڕانەوە" />}
+            <ClipboardList size={20} style={{ color: C.gold, flexShrink: 0 }} />
+            <div className="text-right min-w-0">
+              <div className="font-bold text-[13px] leading-tight truncate">تۆماری ئامادەبوون</div>
+              <div className="text-[10.5px] leading-tight truncate" style={{ color: C.headerSub }}>{subtitle}</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {saving && <Loader2 size={13} className="animate-spin" style={{ color: C.headerSub }} />}
+            {showLogout && <IconRoundButton onClick={onLogout} icon={LogOut} label="دەرچوون" />}
+          </div>
+        </div>
+      </header>
+      <div className="max-w-5xl mx-auto p-4 md:p-6">{children}</div>
+    </div>
+  );
+}
+
+function App() {
+  useEffect(() => {
+    document.documentElement.style.background = C.bg;
+    document.body.style.background = C.bg;
+    document.body.style.margin = "0";
+  }, []);
+
+  const [step, setStep] = useState("semester");
+  const [semester, setSemester] = useState(null);
+  const [role, setRole] = useState(null);
+  const [authedUser, setAuthedUser] = useState(null);
+  const [loginUser, setLoginUser] = useState("");
+  const [loginPass, setLoginPass] = useState("");
+  const [loginError, setLoginError] = useState("");
+
+  const [runtime, setRuntime] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [adminStageIdx, setAdminStageIdx] = useState(null);
+  const [adminSubjectName, setAdminSubjectName] = useState(null);
+
+  const [teacherTab, setTeacherTab] = useState("students");
+  const [marks, setMarks] = useState({});
+  const [lastSession, setLastSession] = useState(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await window.storage.get(STORAGE_KEY, true);
+        setRuntime(res ? JSON.parse(res.value) : { students: {}, sessions: {} });
+      } catch (e) {
+        setRuntime({ students: {}, sessions: {} });
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const persist = useCallback(async (next) => {
+    setRuntime(next);
+    setSaving(true);
+    try {
+      await window.storage.set(STORAGE_KEY, JSON.stringify(next), true);
+    } catch (e) {
+      console.error("storage error", e);
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  const resetAll = () => {
+    setStep("semester");
+    setSemester(null);
+    setRole(null);
+    setAuthedUser(null);
+    setLoginUser("");
+    setLoginPass("");
+    setLoginError("");
+    setAdminStageIdx(null);
+    setAdminSubjectName(null);
+    setTeacherTab("students");
+    setMarks({});
+    setLastSession(null);
+  };
+
+  const goToLoginScreen = () => {
+    setAuthedUser(null);
+    setLoginUser("");
+    setLoginPass("");
+    setLoginError("");
+    setAdminStageIdx(null);
+    setAdminSubjectName(null);
+    setTeacherTab("students");
+    setMarks({});
+    setLastSession(null);
+    setStep("login");
+  };
+
+  const goBack = () => {
+    if (step === "role") {
+      setStep("semester");
+      setSemester(null);
+    } else if (step === "login") {
+      setStep("role");
+      setRole(null);
+      setLoginError("");
+    } else if (step === "dashboard") {
+      if (authedUser?.type === "admin") {
+        if (adminSubjectName) setAdminSubjectName(null);
+        else if (adminStageIdx !== null) setAdminStageIdx(null);
+        else goToLoginScreen();
+      } else {
+        goToLoginScreen();
+      }
+    }
+  };
+
+  const doLogin = () => {
+    setLoginError("");
+    const uname = loginUser.trim();
+    if (!uname || !loginPass) {
+      setLoginError("تکایە یوسێر و پاسوۆرد پڕبکەرەوە");
+      return;
+    }
+    if (role === "admin") {
+      if (uname.toLowerCase() === SEED.admin.username.toLowerCase() && loginPass === SEED.admin.password) {
+        setAuthedUser({ type: "admin" });
+        setStep("dashboard");
+      } else {
+        setLoginError("یوسێر یان پاسوۆرد هەڵەیە");
+      }
+      return;
+    }
+    let found = null;
+    SEED.semesters[semester].stages.forEach((stage, stageIdx) => {
+      stage.subjects.forEach((subj) => {
+        if (subj.name.toLowerCase() === uname.toLowerCase() && subj.password === loginPass) {
+          found = { type: "teacher", subjectKey: subjectKeyOf(semester, stageIdx, subj.name), subjectName: subj.name, stageName: stage.name, stageIdx };
+        }
+      });
+    });
+    if (found) {
+      setAuthedUser(found);
+      setStep("dashboard");
+      setTeacherTab((runtime?.students?.[found.subjectKey] || []).length ? "attendance" : "students");
+    } else {
+      setLoginError("یوسێر یان پاسوۆرد هەڵەیە");
+    }
+  };
+
+  const addStudent = (subjectKey, name) => {
+    const n = name.trim();
+    if (!n) return;
+    const list = runtime.students[subjectKey] || [];
+    persist({ ...runtime, students: { ...runtime.students, [subjectKey]: [...list, { id: uid(), name: n }] } });
+  };
+  const deleteStudent = (subjectKey, studentId) => {
+    const list = runtime.students[subjectKey] || [];
+    persist({ ...runtime, students: { ...runtime.students, [subjectKey]: list.filter((s) => s.id !== studentId) } });
+  };
+  const submitAttendance = (subjectKey) => {
+    const roster = runtime.students[subjectKey] || [];
+    const absentIds = roster.filter((s) => marks[s.id] === false).map((s) => s.id);
+    const presentIds = roster.filter((s) => marks[s.id] !== false).map((s) => s.id);
+    const session = { id: uid(), date: todayISO(), timeLabel: nowLabel(), absentIds, presentIds, totalCount: roster.length };
+    const list = runtime.sessions[subjectKey] || [];
+    const next = { ...runtime, sessions: { ...runtime.sessions, [subjectKey]: [...list, session] } };
+    persist(next);
+    setLastSession({
+      absentNames: roster.filter((s) => absentIds.includes(s.id)).map((s) => s.name),
+      rate: roster.length ? Math.round((absentIds.length / roster.length) * 100) : 0,
+      total: roster.length,
+    });
+    setMarks({});
+  };
+
+  if (loading || !runtime) {
+    return (
+      <div style={{ fontFamily: "Vazirmatn, sans-serif", background: C.bg, minHeight: "100vh" }} className="flex items-center justify-center">
+        <style>{FONT_IMPORT}</style>
+        <Loader2 className="animate-spin" style={{ color: C.ink }} size={28} />
+      </div>
+    );
+  }
+
+  const showBack = step !== "semester";
+  const showLogout = step === "dashboard";
+  const headerSubtitle = (
+    <>
+      {semester && SEED.semesters[semester].label}
+      {authedUser?.type === "admin" && " • سەرۆک بەش"}
+      {authedUser?.type === "teacher" && ` • ${authedUser.subjectName}`}
+    </>
+  );
+
+  if (step === "semester") {
+    return (
+      <ShellBase showBack={showBack} showLogout={showLogout} onBack={goBack} onLogout={resetAll} saving={saving} subtitle={headerSubtitle}>
+        <div className="max-w-lg mx-auto mt-10 text-center">
+          <h1 className="text-xl font-bold mb-1">بەخێربێیت</h1>
+          <p className="text-sm mb-8" style={{ color: C.muted }}>سمستەرەکە هەڵبژێرە</p>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <OptionCard
+              onClick={() => { setSemester("fall"); setStep("role"); }}
+              accent={C.gold}
+              icon={Sun}
+              title="سمستەری پایزە"
+              subtitle="Fall Semester"
+            />
+            <OptionCard
+              onClick={() => { setSemester("spring"); setStep("role"); }}
+              accent={C.teal}
+              icon={Snowflake}
+              title="سمستەری بەهارە"
+              subtitle="Spring Semester"
+            />
+          </div>
+        </div>
+      </ShellBase>
+    );
+  }
+
+  if (step === "role") {
+    return (
+      <ShellBase showBack={showBack} showLogout={showLogout} onBack={goBack} onLogout={resetAll} saving={saving} subtitle={headerSubtitle}>
+        <div className="max-w-lg mx-auto mt-4 text-center">
+          <h1 className="text-lg font-bold mb-6">چوونە ژوورەوە وەک...</h1>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <OptionCard
+              onClick={() => { setRole("admin"); setStep("login"); setLoginUser(""); setLoginPass(""); setLoginError(""); }}
+              accent={C.gold}
+              icon={Shield}
+              title="سەرۆک بەش"
+              subtitle="بینینی ڕاپۆرتی ئامادەنەبوون"
+            />
+            <OptionCard
+              onClick={() => { setRole("teacher"); setStep("login"); setLoginUser(""); setLoginPass(""); setLoginError(""); }}
+              accent={C.teal}
+              icon={UserCog}
+              title="مامۆستا"
+              subtitle="وەرگرتنی ئامادەبوونی وانەکەت"
+            />
+          </div>
+        </div>
+      </ShellBase>
+    );
+  }
+
+  if (step === "login") {
+    return (
+      <ShellBase showBack={showBack} showLogout={showLogout} onBack={goBack} onLogout={resetAll} saving={saving} subtitle={headerSubtitle}>
+        <Card style={{ maxWidth: 384, margin: "24px auto 0" }}>
+          <div className="p-6">
+            <div className="text-center mb-5">
+              {role === "admin"
+                ? <Shield size={24} style={{ color: C.gold, margin: "0 auto 8px" }} />
+                : <UserCog size={24} style={{ color: C.teal, margin: "0 auto 8px" }} />}
+              <h2 className="font-bold">{role === "admin" ? "چوونەژوورەوەی سەرۆک بەش" : "چوونەژوورەوەی مامۆستا"}</h2>
+              <p className="text-xs mt-1" style={{ color: C.mutedLight }}>{SEED.semesters[semester].label}</p>
+            </div>
+            <div className="space-y-3">
+              <TextField
+                icon={User}
+                value={loginUser}
+                onChange={(e) => setLoginUser(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && doLogin()}
+                placeholder={role === "admin" ? "یوسێرنەیم" : "یوسێرنەیم (ناوی وانەکەت)"}
+              />
+              <TextField
+                icon={Lock}
+                type="password"
+                value={loginPass}
+                onChange={(e) => setLoginPass(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && doLogin()}
+                placeholder="پاسوۆرد"
+              />
+              {loginError && <p className="text-xs text-center" style={{ color: C.red }}>{loginError}</p>}
+              <PrimaryButton onClick={doLogin}>چوونە ژوورەوە</PrimaryButton>
+            </div>
+          </div>
+        </Card>
+      </ShellBase>
+    );
+  }
+
+  if (authedUser?.type === "admin") {
+    const stages = SEED.semesters[semester].stages;
+    const stage = adminStageIdx !== null ? stages[adminStageIdx] : null;
+
+    let absenteeRows = [];
+    if (stage && adminSubjectName) {
+      const subjectKey = subjectKeyOf(semester, adminStageIdx, adminSubjectName);
+      const roster = runtime.students[subjectKey] || [];
+      const sessions = runtime.sessions[subjectKey] || [];
+      absenteeRows = roster
+        .map((st) => {
+          const absences = sessions.filter((se) => se.absentIds.includes(st.id)).length;
+          const rate = sessions.length ? Math.round((absences / sessions.length) * 100) : 0;
+          return { id: st.id, name: st.name, absences, rate };
+        })
+        .filter((r) => r.absences > 0)
+        .sort((a, b) => b.rate - a.rate);
+    }
+
+    return (
+      <ShellBase showBack={showBack} showLogout={showLogout} onBack={goBack} onLogout={resetAll} saving={saving} subtitle={headerSubtitle}>
+        {!stage ? (
+          <>
+            <h2 className="font-bold mb-3">قۆناغ هەڵبژێرە</h2>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {stages.map((s, idx) => (
+                <OptionCard key={s.name} onClick={() => { setAdminStageIdx(idx); setAdminSubjectName(null); }} accent={C.gold} title={s.name} />
+              ))}
+            </div>
+          </>
+        ) : !adminSubjectName ? (
+          <>
+            <h2 className="font-bold mb-3">
+              وانە هەڵبژێرە — <span style={{ color: C.mutedLight, fontWeight: 400 }}>{stage.name}</span>
+            </h2>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {stage.subjects.map((su) => (
+                <OptionCard key={su.name} onClick={() => setAdminSubjectName(su.name)} accent={C.gold} title={<span dir="ltr">{su.name}</span>} />
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="font-bold mb-1" dir="ltr">{adminSubjectName}</h2>
+            <p className="text-xs mb-4" style={{ color: C.mutedLight }}>{stage.name} — بەشی نەهاتووان</p>
+            <Card style={{ overflow: "hidden" }}>
+              {absenteeRows.length === 0 ? (
+                <p className="p-6 text-center text-sm" style={{ color: C.mutedLight }}>هیچ خوێندکارێک تا ئێستا وەک ئامادەنەبوو تۆمار نەکراوە بۆ ئەم وانەیە.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr style={{ background: C.panel, color: C.muted }} className="text-xs">
+                      <th className="px-3 py-2 text-right font-semibold">ناوی خوێندکار</th>
+                      <th className="px-3 py-2 text-right font-semibold">قۆناغ</th>
+                      <th className="px-2 py-2 text-center font-medium num">ژمارەی نەهاتن</th>
+                      <th className="px-3 py-2 text-center font-semibold">ڕێژە</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {absenteeRows.map((r) => (
+                      <tr key={r.id} style={{ borderTop: `1px solid ${C.borderLight}` }}>
+                        <td className="px-3 py-2 font-medium whitespace-nowrap">{r.name}</td>
+                        <td className="px-3 py-2 whitespace-nowrap" style={{ color: C.muted }}>{stage.name}</td>
+                        <td className="px-2 py-2 text-center num" style={{ color: C.muted }}>{r.absences}</td>
+                        <td className="px-3 py-2 text-center num font-semibold" style={{ color: r.rate >= 30 ? C.red : C.gold }}>{r.rate}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Card>
+          </>
+        )}
+      </ShellBase>
+    );
+  }
+
+  const { subjectKey, subjectName, stageName } = authedUser;
+  const roster = runtime.students[subjectKey] || [];
+  const sessions = runtime.sessions[subjectKey] || [];
+
+  return (
+    <ShellBase showBack={showBack} showLogout={showLogout} onBack={goBack} onLogout={resetAll} saving={saving} subtitle={headerSubtitle}>
+      <div className="flex items-center justify-between flex-wrap gap-2 mb-4">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold truncate" dir="ltr">{subjectName}</h1>
+          <p className="text-xs" style={{ color: C.mutedLight }}>{stageName}</p>
+        </div>
+        <div className="flex gap-1 rounded-lg p-1 flex-wrap" style={{ background: C.tabBg }}>
+          <TabButton active={teacherTab === "students"} onClick={() => { setTeacherTab("students"); setLastSession(null); }} icon={Users}>خوێندکاران</TabButton>
+          <TabButton active={teacherTab === "attendance"} onClick={() => { setTeacherTab("attendance"); setLastSession(null); }} icon={Layers}>ئامادەبوون</TabButton>
+          <TabButton active={teacherTab === "report"} onClick={() => { setTeacherTab("report"); setLastSession(null); }} icon={BarChart2}>ڕاپۆرت</TabButton>
+        </div>
+      </div>
+
+      {teacherTab === "students" && (
+        <Card style={{ overflow: "hidden" }}>
+          <div className="p-4 text-xs" style={{ borderBottom: `1px solid ${C.borderLight}`, background: C.panel, color: C.muted }}>
+            لە سەرەتای سمستەردا سەرجەم ناوی سیانی خوێندکارانی کلاسەکەت لێرە زیاد بکە. دواتر ڕۆژانە لە بەشی «ئامادەبوون» بەکاریان دەهێنیت.
+          </div>
+          <StudentForm onAdd={(name) => addStudent(subjectKey, name)} />
+          {roster.length === 0 ? (
+            <p className="p-6 text-center text-sm" style={{ color: C.mutedLight }}>هێشتا هیچ خوێندکارێک زیاد نەکراوە.</p>
+          ) : (
+            <ul>
+              {roster.map((s, i) => (
+                <li key={s.id} className="flex items-center justify-between px-4 py-2.5 gap-2" style={{ borderTop: `1px solid ${C.borderLight}` }}>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="num text-xs font-semibold w-6 shrink-0" style={{ color: C.gold }}>{i + 1}</span>
+                    <span className="text-sm font-medium truncate">{s.name}</span>
+                  </div>
+                  <button type="button" onClick={() => deleteStudent(subjectKey, s.id)} className="shrink-0 p-1" style={{ color: C.red, opacity: 0.7 }}>
+                    <Trash2 size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      {teacherTab === "attendance" &&
+        (lastSession ? (
+          <Card style={{ padding: 24, textAlign: "center" }}>
+            <div className="inline-flex items-center justify-center rounded-full mb-3" style={{ width: 48, height: 48, background: "rgba(31,111,107,0.12)", color: C.teal }}>
+              <Check size={22} />
+            </div>
+            <h3 className="font-bold mb-1">ئامادەبوون نێردرا بۆ سەرۆک بەش</h3>
+            <p className="text-sm mb-4" style={{ color: C.muted }}>لە {lastSession.total} خوێندکار، ڕێژەی ئامادەنەبوون {lastSession.rate}% بوو.</p>
+            {lastSession.absentNames.length > 0 && (
+              <div className="text-right rounded-lg p-3 mb-4" style={{ background: C.panel }}>
+                <div className="text-xs font-semibold mb-1.5" style={{ color: C.muted }}>خوێندکارانی ئامادەنەبوو:</div>
+                <ul className="text-sm space-y-0.5">
+                  {lastSession.absentNames.map((n) => (
+                    <li key={n} style={{ color: C.red }}>• {n}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <PrimaryButton onClick={() => setLastSession(null)} full={false}>تۆمارکردنی ڕۆژێکی تر</PrimaryButton>
+          </Card>
+        ) : (
+          <Card style={{ overflow: "hidden" }}>
+            {roster.length === 0 ? (
+              <p className="p-6 text-center text-sm" style={{ color: C.mutedLight }}>سەرەتا لە خشتەی «خوێندکاران» ناوی خوێندکارەکان زیاد بکە.</p>
+            ) : (
+              <>
+                <div className="p-3 text-[11px] leading-relaxed" style={{ borderBottom: `1px solid ${C.borderLight}`, background: C.panel, color: C.mutedLight }}>
+                  هەر خوێندکارێک نیشانە بدە، دواتر کلیک لە «ناردن» بکە — دەستبەجێ دەچێتە بەشی سەرۆک بەش.
+                </div>
+                <ul>
+                  {roster.map((s, i) => {
+                    const present = marks[s.id] !== false;
+                    return (
+                      <li key={s.id} className="flex items-center justify-between px-4 py-2.5 gap-2 flex-wrap" style={{ borderTop: `1px solid ${C.borderLight}` }}>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="num text-xs font-semibold w-6 shrink-0" style={{ color: C.gold }}>{i + 1}</span>
+                          <span className="text-sm font-medium truncate">{s.name}</span>
+                        </div>
+                        <div className="flex gap-1.5 shrink-0">
+                          <ToggleButton active={present} activeColor={C.teal} icon={Check} onClick={() => setMarks((m) => ({ ...m, [s.id]: true }))}>ئامادە بوو</ToggleButton>
+                          <ToggleButton active={!present} activeColor={C.red} icon={X} onClick={() => setMarks((m) => ({ ...m, [s.id]: false }))}>ئامادە نەبوو</ToggleButton>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="p-4" style={{ borderTop: `1px solid ${C.borderLight}` }}>
+                  <PrimaryButton onClick={() => submitAttendance(subjectKey)}>
+                    <Send size={15} /> ناردن
+                  </PrimaryButton>
+                </div>
+              </>
+            )}
+          </Card>
+        ))}
+
+      {teacherTab === "report" && (
+        <Card style={{ overflow: "hidden" }}>
+          <div className="p-4 text-xs" style={{ borderBottom: `1px solid ${C.borderLight}`, color: C.muted }}>
+            کۆی ڕۆژی تۆمارکراو: <b className="num">{sessions.length}</b>
+          </div>
+          {roster.length === 0 ? (
+            <p className="p-6 text-center text-sm" style={{ color: C.mutedLight }}>هیچ خوێندکارێک نییە.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr style={{ background: C.panel, color: C.muted }} className="text-xs">
+                  <th className="px-3 py-2 text-right font-semibold">خوێندکار</th>
+                  <th className="px-2 py-2 text-center font-medium num">ئامادەنەبوون</th>
+                  <th className="px-3 py-2 text-center font-semibold">ڕێژە</th>
+                </tr>
+              </thead>
+              <tbody>
+                {roster
+                  .map((st) => {
+                    const absences = sessions.filter((se) => se.absentIds.includes(st.id)).length;
+                    const rate = sessions.length ? Math.round((absences / sessions.length) * 100) : null;
+                    return { id: st.id, name: st.name, absences, rate };
+                  })
+                  .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1))
+                  .map((r) => (
+                    <tr key={r.id} style={{ borderTop: `1px solid ${C.borderLight}` }}>
+                      <td className="px-3 py-2 font-medium whitespace-nowrap">{r.name}</td>
+                      <td className="px-2 py-2 text-center num" style={{ color: C.muted }}>{r.absences}</td>
+                      <td className="px-3 py-2 text-center num font-semibold" style={{ color: r.rate === null ? C.border : r.rate >= 30 ? C.red : C.teal }}>
+                        {r.rate === null ? "—" : `${r.rate}%`}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      )}
+    </ShellBase>
+  );
+}
+
+function StudentForm({ onAdd }) {
+  const [name, setName] = useState("");
+  const submit = () => {
+    if (name.trim()) {
+      onAdd(name);
+      setName("");
+    }
+  };
+  return (
+    <div className="p-4 flex flex-nowrap gap-2" style={{ borderBottom: `1px solid ${C.borderLight}` }}>
+      <input
+        value={name}
+        dir="auto"
+        autoCapitalize="words"
+        autoCorrect="off"
+        spellCheck={false}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && submit()}
+        placeholder="ناوی سیانی خوێندکار"
+        className="flex-1 min-w-0 text-sm py-2 rounded-md focus:outline-none"
+        style={{ border: `1px solid ${C.border}`, padding: "8px 12px" }}
+      />
+      <PrimaryButton onClick={submit} full={false} style={{ paddingLeft: 16, paddingRight: 16 }}>
+        <Plus size={15} /> زیادکردن
+      </PrimaryButton>
+    </div>
+  );
+}
+
+const root = createRoot(document.getElementById("root"));
+root.render(<App />);
+</script>
+</body>
+</html>
